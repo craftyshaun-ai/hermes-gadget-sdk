@@ -1743,7 +1743,8 @@ void Ui::draw_settings(Canvas& c, const UiModel& m, int y0, int y1) {
 }
 
 // A Wi-Fi setup code: a white panel with a four-module quiet zone, one square
-// per module, at the largest integer scale that fits the content band. A phone
+// per module, at the largest integer scale that fits the content band, over the
+// instructions or, on a wide screen without that much height, left of them. A phone
 // camera needs the quiet zone and dark-on-light contrast, so neither is optional.
 // Returns false, drawing nothing, when the code does not fit beside the text.
 bool Ui::draw_qr(Canvas& c, const UiModel& m, int y0, int y1) {
@@ -1762,16 +1763,26 @@ bool Ui::draw_qr(Canvas& c, const UiModel& m, int y0, int y1) {
   // beside them at kMinScale or larger, below which it is not reliably
   // scannable. Otherwise the caller draws the text-only screen.
   constexpr int kMinScale = 3;
-  const std::vector<std::string> lines = wrap_text(m.body, layout_.body_cols);
+  std::vector<std::string> lines = wrap_text(m.body, layout_.body_cols);
   const int text_rows = static_cast<int>(lines.size());
-  const int reserve = text_rows ? text_rows * lh + 2 * s : 0;
-  const int scale = std::min((w - 2 * margin) / cells, (avail_h - reserve) / cells);
-  if (scale < kMinScale) return false;
+  int reserve = text_rows ? text_rows * lh + 2 * s : 0;
+  int scale = std::min((w - 2 * margin) / cells, (avail_h - reserve) / cells);
+  const bool beside = scale < kMinScale;
+  // Beside the code the text is one size smaller, so that the password stays on one line.
+  const int ts = std::max(1, s - 1);
+  if (beside) {
+    // The panel brings its own quiet zone, so it may use the whole height.
+    reserve = 0;
+    scale = std::min(w / 2 / cells, (y1 - y0) / cells);
+    if (w <= info_.height || scale < kMinScale) return false;
+    lines = wrap_text(m.body, cols_for(w - cells * scale - 3 * margin, ts));
+    if (static_cast<int>(lines.size()) * Canvas::line_height(ts) > avail_h) return false;
+  }
 
   const int side = cells * scale;
-  const int x0 = (w - side) / 2;
+  const int x0 = beside ? margin : (w - side) / 2;
   const int block = side + reserve;
-  const int py0 = y0 + margin + std::max(0, (avail_h - block) / 2);
+  const int py0 = beside ? y0 + (y1 - y0 - side) / 2 : y0 + margin + std::max(0, (avail_h - block) / 2);
   c.fill_rect(x0, py0, side, side, rgb565(255, 255, 255));
   for (int y = 0; y < n; ++y) {
     for (int x = 0; x < n; ++x) {
@@ -1779,6 +1790,15 @@ bool Ui::draw_qr(Canvas& c, const UiModel& m, int y0, int y1) {
         c.fill_rect(x0 + (x + pad) * scale, py0 + (y + pad) * scale, scale, scale, rgb565(0, 0, 0));
       }
     }
+  }
+  if (beside) {
+    const int tlh = Canvas::line_height(ts);
+    int ty = y0 + (y1 - y0 - static_cast<int>(lines.size()) * tlh) / 2;
+    for (const std::string& line : lines) {
+      c.text(x0 + side + margin, ty, line, ts, kText);
+      ty += tlh;
+    }
+    return true;
   }
   int ty = py0 + side + 2 * s;
   for (int i = 0; i < text_rows; ++i) {

@@ -125,6 +125,7 @@ struct Action {
 struct WifiSetupAp {
   std::string ssid;
   std::string password;
+  std::string url;  // the setup page, for a second code once a phone has joined; empty: the first one stays
 };
 
 class App {
@@ -364,6 +365,8 @@ class App {
   // Optional: the temporary network's name and password, so the setup screen can
   // show a QR code. The port sets this only where it has the values.
   std::function<WifiSetupAp()> on_wifi_setup_ap;
+  // From the port: a phone got an address on the temporary network, or left it.
+  void on_wifi_setup_client(bool joined);
 
   // A phone companion app over Bluetooth, on boards whose port sets the hooks
   // below. Pairing opens for kPhonePairMs from the settings menu or `phone pair`;
@@ -738,8 +741,10 @@ class App {
   HardwareCheck hardware_check_ = HardwareCheck::None;
   std::string check_result_;
   std::string wifi_setup_text_;
-  // The setup network's scannable code, encoded once when the screen opens.
+  // The setup network's scannable code and the setup page's, encoded once when the screen opens.
   qr::Code wifi_setup_qr_;
+  qr::Code wifi_setup_page_qr_;
+  bool wifi_setup_joined_ = false;  // a phone is on the network: show the page's code
   // phone pairing (on_phone_pair)
   bool phone_pairing_ = false;
   bool local_erase_uncertain_ = false;  // NVS can forget a key in RAM before the flash erase succeeds

@@ -5151,8 +5151,10 @@ TEST("Wi-Fi setup: the code is drawn inside the content band, dark on light") {
 }
 
 // The setup screen as the ESP32 port fills it, rendered with or without a code.
-static std::vector<uint16_t> setup_screen(int width, int height, bool round, const hg::qr::Code* code) {
+static std::vector<uint16_t> setup_screen(int width, int height, bool round, const hg::qr::Code* code,
+                                          uint8_t font_scale = 1) {
   FakeHal display;
+  display.font_scale = font_scale;
   if (round) {
     display.make_round(width);
   } else {
@@ -5173,13 +5175,119 @@ static std::vector<uint16_t> setup_screen(int width, int height, bool round, con
 
 TEST("Wi-Fi setup: a code that does not fit beside the instructions leaves the text screen") {
   const hg::qr::Code code = hg::qr::encode(hg::qr::payload("Hermes-A1B2", "3f9c2a1b4d5e6f70"));
-  // 128x128 (AIPI Lite) and 320x240 (BOX-3, CoreS3): the instructions take the room
-  // a scannable code needs, so the screen is the text one, pixel for pixel.
+  // 128x128 (AIPI Lite) and 240x135 (StickS3): the instructions take the room a
+  // scannable code needs, so the screen is the text one, pixel for pixel.
   CHECK(setup_screen(128, 128, false, &code) == setup_screen(128, 128, false, nullptr));
-  CHECK(setup_screen(320, 240, false, &code) == setup_screen(320, 240, false, nullptr));
+  CHECK(setup_screen(240, 135, false, &code) == setup_screen(240, 135, false, nullptr));
+  // 360 round with double text (Knob 1.8): its usable area is square, with no room to the side.
+  CHECK(setup_screen(360, 360, true, &code, 2) == setup_screen(360, 360, true, nullptr, 2));
   // 240x240 and the 466 round panel fit the code beside every instruction line.
   CHECK(setup_screen(240, 240, false, &code) != setup_screen(240, 240, false, nullptr));
   CHECK(setup_screen(466, 466, true, &code) != setup_screen(466, 466, true, nullptr));
+}
+
+// Whether a w x h framebuffer shows `code` at `scale` pixels per module inside a white border of
+// four modules, and where its left edge is (-1: nowhere).
+static int code_left(const std::vector<uint16_t>& fb, int w, int h, const hg::qr::Code& code, int scale) {
+  const int cells = code.size + 8, side = cells * scale;
+  for (int y0 = 0; y0 + side <= h; ++y0) {
+    for (int x0 = 0; x0 + side <= w; ++x0) {
+      bool same = true;
+      for (int y = 0; same && y < side; ++y) {
+        for (int x = 0; same && x < side; ++x) {
+          const int mx = x / scale - 4, my = y / scale - 4;
+          const bool dark = mx >= 0 && my >= 0 && mx < code.size && my < code.size && code.at(mx, my);
+          same = fb[static_cast<size_t>((y0 + y) * w + x0 + x)] == (dark ? 0x0000 : 0xFFFF);
+        }
+      }
+      if (same) return x0;
+    }
+  }
+  return -1;
+}
+
+// The left edge of `line`, drawn whole at text scale 1 in a w x h framebuffer (-1: nowhere).
+static int text_left(const std::vector<uint16_t>& fb, int w, int h, const char* line) {
+  const int tw = hg::Canvas::text_width(line, 1), th = hg::Canvas::line_height(1);
+  std::vector<uint16_t> want(static_cast<size_t>(tw * th), 0);
+  hg::Canvas(want.data(), tw, th, false).text(0, 0, line, 1, 1);
+  const uint16_t ink = hg::rgb565(232, 238, 242);
+  for (int y0 = 0; y0 + th <= h; ++y0) {
+    for (int x0 = 0; x0 + tw <= w; ++x0) {
+      bool same = true;
+      for (int i = 0; same && i < tw * th; ++i)
+        same = (fb[static_cast<size_t>((y0 + i / tw) * w + x0 + i % tw)] == ink) == (want[static_cast<size_t>(i)] != 0);
+      if (same) return x0;
+    }
+  }
+  return -1;
+}
+
+TEST("Wi-Fi setup: a wide screen shows the code beside the instructions") {
+  const hg::qr::Code join = hg::qr::encode(hg::qr::payload("Hermes-A1B2", "3f9c2a1b4d5e6f70"));
+  const hg::qr::Code page = hg::qr::encode("http://192.168.4.1");
+  // 320x240 (BOX-3, CoreS3): left of the text, at the smallest scale a phone reads or larger.
+  const int left = code_left(setup_screen(320, 240, false, &join), 320, 240, join, 3);
+  CHECK(left >= 0 && left < 160 - 41 * 3 / 2);
+  CHECK(code_left(setup_screen(320, 240, false, &page), 320, 240, page, 4) >= 0);
+  CHECK(code_left(setup_screen(320, 170, false, &join), 320, 170, join, 3) >= 0);  // T-Display-S3
+  // Every instruction stays whole on the right.
+  const std::vector<uint16_t> fb = setup_screen(320, 240, false, &join);
+  for (const char* line : {"Network: Hermes-A1B2", "Password: 3f9c2a1b4d5e6f70", "Open http://192.168.4.1",
+                           "Available for 10 minutes."})
+    CHECK_EQ(text_left(fb, 320, 240, line), left + 41 * 3 + 8);
+  // Where it fits over the text it stays there, in the middle.
+  CHECK_EQ(code_left(setup_screen(240, 240, false, &join), 240, 240, join, 3), (240 - 41 * 3) / 2);
+}
+
+TEST("Wi-Fi setup: once a phone has joined, the code opens the setup page") {
+  Rig r(Rig::touch_profile());
+  r.fake.make_panel(320, 240);
+  r.bring_online(true);
+  const hg::qr::Code join = hg::qr::encode(hg::qr::payload("Hermes-test", "private-setup-key"));
+  const hg::qr::Code page = hg::qr::encode("http://192.168.4.1");
+  auto shows = [&](const hg::qr::Code& code) {
+    const hg::qr::Code* now = r.app.model().qr;
+    return now && now->size == code.size && now->modules == code.modules;
+  };
+  r.app.on_wifi_setup = [] { return "Network: Hermes-test\nPassword: private-setup-key"; };
+  std::string url = "http://192.168.4.1";
+  r.app.on_wifi_setup_ap = [&] {
+    hg::WifiSetupAp ap;
+    ap.ssid = "Hermes-test";
+    ap.password = "private-setup-key";
+    ap.url = url;
+    return ap;
+  };
+  r.app.on_wifi_setup_client(true);  // setup is closed: nothing to show, now or when it opens
+  CHECK(!r.app.wifi_setup_open());
+  CHECK(r.app.start_wifi_setup());
+  CHECK(shows(join));
+  auto drawn = [&](const hg::qr::Code& code, int scale) {
+    r.advance(200);
+    return code_left(r.fake.fb, r.fake.width, r.fake.height, code, scale) >= 0;
+  };
+  CHECK(drawn(join, 3));
+  r.app.on_wifi_setup_client(true);
+  CHECK(shows(page));
+  CHECK(drawn(page, 4));
+  CHECK(r.app.start_wifi_setup());  // `wifi-setup` again: the phone is still on this network
+  CHECK(shows(page));
+  CHECK(r.app.model().body.find("private-setup-key") != std::string::npos);  // the text stays
+  r.app.on_wifi_setup_client(false);  // it left, as phones do while the board tries the new network
+  CHECK(shows(join));
+  // A new session starts with the code to join.
+  r.app.on_wifi_setup_client(true);
+  r.app.close_wifi_setup();
+  CHECK(r.app.model().qr == nullptr);
+  CHECK(r.app.start_wifi_setup());
+  CHECK(shows(join));
+  // A port that gives no address keeps the code to join.
+  r.app.close_wifi_setup();
+  url.clear();
+  CHECK(r.app.start_wifi_setup());
+  r.app.on_wifi_setup_client(true);
+  CHECK(shows(join));
 }
 
 // A banded framebuffer (a board with no PSRAM) must put the same pixels on the

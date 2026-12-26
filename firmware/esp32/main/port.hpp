@@ -86,7 +86,7 @@ namespace hgp {
 
 enum class EventType : uint8_t { NetUp, NetDown, WsOpen, WsText, WsBinary, WsClosed, Mic, Console, Touch, Key,
                                  WifiStarted, WifiDisconnected, WifiProvision, WifiScanDone, Encoder, Phone, TimeSynced,
-                                 RelayOpen, RelayText, RelayBinary, RelayClosed };
+                                 RelayOpen, RelayText, RelayBinary, RelayClosed, WifiSetupClient };
 
 // Payload of Phone events (posted by the Bluetooth host task).
 struct PhoneSample {

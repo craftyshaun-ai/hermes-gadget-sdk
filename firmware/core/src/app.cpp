@@ -3032,7 +3032,8 @@ void App::update_model() {
     m.headline = tr(Msg::WifiSetup);
     m.detail = tr(Msg::ConnectYourPhone);
     m.body = wifi_setup_text_;
-    m.qr = wifi_setup_qr_.ok() ? &wifi_setup_qr_ : nullptr;
+    const qr::Code& code = wifi_setup_joined_ && wifi_setup_page_qr_.ok() ? wifi_setup_page_qr_ : wifi_setup_qr_;
+    m.qr = code.ok() ? &code : nullptr;
     m.scroll = 0;
     m.hint = profile_.touch_screen ? std::string(tr(Msg::SwipeDownToClose)) : tr(Msg::ButtonToClose, {cancel});
     render(m);
