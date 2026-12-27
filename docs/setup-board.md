@@ -62,8 +62,8 @@ Phone setup configures a board that already runs the firmware. A board without a
 
 On ESP32-P4 boards, the setup name can come from the companion radio or the P4 chip. Use the name shown on the screen even if its suffix differs from the address on the board label.
 
-1. Join the `Hermes-XXXX` network shown on the gadget. Enter its temporary password, also shown on the screen. Each setup session gets a new password. Where the screen has room, it also shows a QR code: point your phone's camera at it to join the network without typing, then continue with the next step.
-2. Keep this network selected if your phone warns that it has no internet. Open `http://192.168.4.1` in the phone's browser.
+1. Join the `Hermes-XXXX` network shown on the gadget. Enter its temporary password, also shown on the screen. Each setup session gets a new password. Where the screen has room, it also shows a QR code: point your phone's camera at it to join the network without typing.
+2. Keep this network selected if your phone warns that it has no internet. Open `http://192.168.4.1` in the phone's browser. Once your phone has joined, the QR code on the gadget changes to this address, so you can scan again instead of typing it.
 3. Enter your 2.4 GHz network name, its password, and the device URL from `hermes gadget info`. Leave the password empty only for an open network.
 4. Choose **Check connection and save**. The board allows up to 30 seconds to connect. If your phone disconnects during the check, rejoin the gadget's network and reload the page.
 5. After the page reports success, reconnect your phone to its usual network. The gadget connects to Hermes; approve its pairing code if this is its first setup.

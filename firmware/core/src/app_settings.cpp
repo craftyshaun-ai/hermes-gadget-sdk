@@ -691,12 +691,16 @@ bool App::start_wifi_setup() {
   cancel_held_ = false;
   settings_chord_fired_ = false;
   wake_buttons_ = 0;
+  // Asked for again while it is open, it is the same network, with the phone still on it.
+  if (wifi_setup_text_.empty()) wifi_setup_joined_ = false;
   wifi_setup_text_ = on_wifi_setup();
-  // Encode the code once here: the model is rebuilt on every frame.
+  // Encode the codes once here: the model is rebuilt on every frame.
   wifi_setup_qr_ = {};
+  wifi_setup_page_qr_ = {};
   if (on_wifi_setup_ap) {
     const WifiSetupAp ap = on_wifi_setup_ap();
     if (!ap.ssid.empty()) wifi_setup_qr_ = qr::encode(qr::payload(ap.ssid, ap.password));
+    if (!ap.url.empty()) wifi_setup_page_qr_ = qr::encode(ap.url);
   }
   if (wifi_setup_text_.empty()) set_hint_flash(tr(i18n::Msg::WifiSetupUnavailable));
   update_model();
@@ -720,10 +724,17 @@ bool App::save_wifi_setup(const WifiCredentials& credentials) {
   return true;
 }
 
+void App::on_wifi_setup_client(bool joined) {
+  if (wifi_setup_text_.empty()) return;
+  wifi_setup_joined_ = joined;
+  update_model();
+}
+
 void App::close_wifi_setup() {
   if (wifi_setup_text_.empty()) return;
   wifi_setup_text_.clear();
   wifi_setup_qr_ = {};
+  wifi_setup_page_qr_ = {};
   if (on_wifi_setup_close) on_wifi_setup_close();
   update_model();
 }

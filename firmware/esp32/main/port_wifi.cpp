@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "esp_event.h"
+#include "esp_idf_version.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_timer.h"
@@ -19,6 +20,11 @@ namespace hgp {
 namespace {
 uint32_t now_ms() { return static_cast<uint32_t>(esp_timer_get_time() / 1000); }
 esp_netif_t* station() { return esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"); }
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
+constexpr int32_t kSetupClientJoined = IP_EVENT_ASSIGNED_IP_TO_CLIENT;
+#else
+constexpr int32_t kSetupClientJoined = IP_EVENT_AP_STAIPASSIGNED;
+#endif
 }
 
 void Wifi::begin(NvsStorage& storage, bool radio_powered) {
@@ -38,6 +44,7 @@ void Wifi::begin(NvsStorage& storage, bool radio_powered) {
   ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
   ESP_ERROR_CHECK(esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, &Wifi::on_event, this));
   ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, &Wifi::on_event, this));
+  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, kSetupClientJoined, &Wifi::on_event, this));
   ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
 #if CONFIG_PM_ENABLE
   if (esp_pm_lock_create(ESP_PM_NO_LIGHT_SLEEP, 0, "hg-wifi-join", &attempt_lock_) != ESP_OK) attempt_lock_ = nullptr;
@@ -356,6 +363,10 @@ void Wifi::on_event(void*, const char* base, int32_t id, void* data) {
     const std::string detail = hg::link::wifi_lost(info ? info->reason : 0, info ? info->rssi : 0);
     ESP_LOGW("hg.wifi", "%s", detail.c_str());
     events::post(EventType::WifiDisconnected, detail.data(), detail.size());
+  } else if (base == IP_EVENT && id == kSetupClientJoined) {
+    events::post(EventType::WifiSetupClient, "1", 1);  // a phone joined the setup network
+  } else if (base == WIFI_EVENT && id == WIFI_EVENT_AP_STADISCONNECTED) {
+    events::post(EventType::WifiSetupClient);  // it left
   } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     const auto* got = static_cast<ip_event_got_ip_t*>(data);
     char detail[32];
